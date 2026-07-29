@@ -117,9 +117,10 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
                     category: item.category,
                     status: 'yayinda',
                     date: item.date,
-                    reads: 100 + feedIdx * 37 + itemIdx * 13, // deterministik
+                    reads: 100 + feedIdx * 37 + itemIdx * 13,
                     image: item.image,
-                    content: item.content,
+                    // link'i content'e kaydet — detay sayfasında "Kaynağa Git" butonu için
+                    content: item.link || item.content,
                     slug: toSlug(item.title),
                     subCategory: '',
                     source: feed.label,
