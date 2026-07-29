@@ -102,19 +102,22 @@ const fallbackAdminNews: AdminNewsEntry[] = dedupeNewsItems([
 ]).map((item, index) => toAdminEntry(item, index));
 
 // ─── Canlı RSS Çekme ───
-// Her kategori için 3 kaynak paralel denenir, hepsi birleştirilir.
+// Tüm feed'ler paralel çekilir, slug bazında tekilleştirilir.
+// ID için sabit base + feed index + item index kullanılır (çakışma olmaz).
 async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
+    const BASE_ID = 2_000_000;
+
     const results = await Promise.allSettled(
-        rssFeeds.map(feed =>
+        rssFeeds.map((feed, feedIdx) =>
             parseRSSFeed(feed.url, feed.category).then(items =>
-                items.map((item, index): AdminNewsEntry => ({
-                    id: 2000000 + Date.now() + index + Math.floor(Math.random() * 100000),
+                items.map((item, itemIdx): AdminNewsEntry => ({
+                    id: BASE_ID + feedIdx * 10_000 + itemIdx,
                     title: item.title,
                     summary: item.summary,
                     category: item.category,
                     status: 'yayinda',
                     date: item.date,
-                    reads: Math.floor(Math.random() * 5000) + 100,
+                    reads: 100 + feedIdx * 37 + itemIdx * 13, // deterministik
                     image: item.image,
                     content: item.content,
                     slug: toSlug(item.title),
@@ -135,17 +138,17 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
         }
     }
 
-    // Slug bazında tekilleştir — birden fazla kaynaktan gelen aynı haber
+    // Slug bazında tekilleştir
     const seenSlugs = new Set<string>();
     const allEntries: AdminNewsEntry[] = [];
     for (const entry of rawEntries) {
-        if (!seenSlugs.has(entry.slug)) {
+        if (entry.slug && !seenSlugs.has(entry.slug)) {
             seenSlugs.add(entry.slug);
             allEntries.push(entry);
         }
     }
 
-    console.log(`[RSS] ${successCount}/${rssFeeds.length} feed başarılı. Ham: ${rawEntries.length}, Tekil: ${allEntries.length} haber.`);
+    console.log(`[RSS] ${successCount}/${rssFeeds.length} feed başarılı → ${allEntries.length} tekil haber`);
     return allEntries;
 }
 
