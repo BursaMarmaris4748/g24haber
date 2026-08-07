@@ -19,6 +19,12 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/rss/, '/rss'),
       },
+      // Yerel geliştirmede /api/article → localhost:3001/article
+      '/api/article': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/article/, '/article'),
+      },
     },
   },
 });

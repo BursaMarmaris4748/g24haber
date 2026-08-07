@@ -389,12 +389,9 @@ export default function ArticlePage() {
                   ))}
 
                   {/* Kaynağa git butonu */}
-                  {article.content && (
+                  {article.link && (
                     <a
-                      href={
-                        // content alanında link saklıyorsa onu kullan
-                        article.content.startsWith('http') ? article.content : '#'
-                      }
+                      href={article.link}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl transition-colors shadow-sm"

@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import type { NewsItem } from '@/types/news';
 import { rssFeeds } from '@/config/rssFeeds';
-import { parseRSSFeed } from '@/utils/rssParser';
+import { parseRSSFeed, fetchArticleContent } from '@/utils/rssParser';
 import {
     mainNews,
     sideNews,
@@ -29,6 +29,7 @@ export interface AdminNewsEntry {
     slug: string;
     subCategory?: string;
     source?: string; // RSS kaynak etiketi (ör. "NTV")
+    link?: string;   // RSS haberinin orijinal URL'si
 }
 
 function toSlug(title: string): string {
@@ -57,6 +58,7 @@ function toNewsItem(entry: AdminNewsEntry): NewsItem {
         slug: entry.slug,
         content: entry.content,
         subCategory: entry.subCategory,
+        link: entry.link,
     };
 }
 
@@ -119,11 +121,12 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
                     date: item.date,
                     reads: 100 + feedIdx * 37 + itemIdx * 13,
                     image: item.image,
-                    // link'i content'e kaydet — detay sayfasında "Kaynağa Git" butonu için
-                    content: item.link || item.content,
+                    // Önce özeti content olarak koy; tam metin aşağıda çekilir
+                    content: item.content || item.summary,
                     slug: toSlug(item.title),
                     subCategory: '',
                     source: feed.label,
+                    link: item.link,
                 }))
             )
         )
@@ -138,6 +141,39 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
             successCount++;
         }
     }
+
+    // Tam metin çekme — her haberin orijinal sayfasına gidip
+    // Readability ile ana metni al. Performans için feed başına
+    // ilk N haber için yapılır (her biri ayrı HTTP isteği).
+    // Tarayıcı aynı origin'e çok fazla paralel istek gönderince
+    // throttle eder ve timeout'a düşer; bu yüzden istekleri
+    // sınırlı sayıda eşzamanlı (concurrency) çalıştırıyoruz.
+    const FULL_TEXT_PER_FEED = 5;
+    const CONCURRENCY = 4;
+
+    const candidates: AdminNewsEntry[] = [];
+    for (const entry of rawEntries) {
+        // Feed başına ilk N haberi seç (id'den feed index'ini çıkar)
+        const itemIdx = (entry.id - BASE_ID) % 10_000;
+        if (itemIdx >= FULL_TEXT_PER_FEED) continue;
+        if (!entry.link) continue;
+        candidates.push(entry);
+    }
+
+    let cursor = 0;
+    async function worker() {
+        while (cursor < candidates.length) {
+            const entry = candidates[cursor++];
+            const fullText = await fetchArticleContent(entry.link!);
+            if (fullText && fullText.length > 300) {
+                entry.content = fullText;
+            }
+        }
+    }
+
+    // Sınırlı sayıda worker'ı paralel başlat ve hepsini bekle
+    const workers = Array.from({ length: Math.min(CONCURRENCY, candidates.length) }, () => worker());
+    await Promise.allSettled(workers);
 
     // Slug bazında tekilleştir
     const seenSlugs = new Set<string>();

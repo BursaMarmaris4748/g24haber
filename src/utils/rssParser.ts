@@ -55,6 +55,40 @@ async function fetchXML(url: string): Promise<string> {
 }
 
 /**
+ * Haber sayfasının HTML'ini çekip Readability ile ana metni çıkarır.
+ * Kendi Vercel API route'umuzu kullanır (CORS ve server-side parse için).
+ * Başarısız olursa boş string döner — çağıran taraf fallback'e düşer.
+ */
+export async function fetchArticleContent(link: string): Promise<string> {
+    if (!link) return '';
+
+    const endpoint = `/api/article?url=${encodeURIComponent(link)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+
+    try {
+        const res = await fetch(endpoint, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+        });
+        clearTimeout(timer);
+
+        if (!res.ok) {
+            console.warn(`[Article] API ${res.status}: ${link}`);
+            return '';
+        }
+
+        const data = await res.json();
+        const content = data?.content ?? '';
+        return typeof content === 'string' ? content : '';
+    } catch (err) {
+        clearTimeout(timer);
+        console.warn(`[Article] Fetch hatası: ${link}`, err);
+        return '';
+    }
+}
+
+/**
  * RSS / Atom XML feed'ini çekip parse eder.
  */
 export async function parseRSSFeed(url: string, category: string): Promise<ParsedRSSItem[]> {

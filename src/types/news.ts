@@ -11,6 +11,7 @@ export interface NewsItem {
   slug: string;
   content?: string;
   subCategory?: string;
+  link?: string; // RSS haberinin orijinal URL'si
 }
 
 export interface VideoItem {
