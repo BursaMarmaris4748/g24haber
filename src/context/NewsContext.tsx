@@ -2,18 +2,6 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from '
 import type { NewsItem } from '@/types/news';
 import { rssFeeds } from '@/config/rssFeeds';
 import { parseRSSFeed, fetchArticleContent } from '@/utils/rssParser';
-import {
-    mainNews,
-    sideNews,
-    mostReadNews,
-    agendaNews,
-    worldNews,
-    ankaraNews,
-    sportNews,
-    techNews,
-    ekonomiNews,
-    yasamNews,
-} from '@/data/newsData';
 
 // ─── Admin-side news entry ───
 export interface AdminNewsEntry {
@@ -62,47 +50,6 @@ function toNewsItem(entry: AdminNewsEntry): NewsItem {
     };
 }
 
-function dedupeNewsItems(items: NewsItem[]): NewsItem[] {
-    const slugs = new Set<string>();
-    const result: NewsItem[] = [];
-    for (const item of items) {
-        if (!item.slug || slugs.has(item.slug)) continue;
-        slugs.add(item.slug);
-        result.push(item);
-    }
-    return result;
-}
-
-function toAdminEntry(item: NewsItem, index: number): AdminNewsEntry {
-    return {
-        id: 1000000 + index,
-        title: item.title,
-        summary: item.summary || item.content || '',
-        category: item.category,
-        status: 'yayinda',
-        date: item.publishedAt,
-        reads: Math.max(100, Math.floor(Math.random() * 2500) + 150),
-        image: item.image,
-        content: item.content || item.summary || '',
-        slug: item.slug,
-        subCategory: item.subCategory,
-        source: 'G24 Haber',
-    };
-}
-
-const fallbackAdminNews: AdminNewsEntry[] = dedupeNewsItems([
-    mainNews,
-    ...sideNews,
-    ...mostReadNews,
-    ...agendaNews,
-    ...worldNews,
-    ...ankaraNews,
-    ...sportNews,
-    ...techNews,
-    ...ekonomiNews,
-    ...yasamNews,
-]).map((item, index) => toAdminEntry(item, index));
-
 // ─── Canlı RSS Çekme ───
 // Tüm feed'ler paralel çekilir, slug bazında tekilleştirilir.
 // ID için sabit base + feed index + item index kullanılır (çakışma olmaz).
@@ -142,17 +89,32 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
         }
     }
 
-    // Tam metin çekme — her haberin orijinal sayfasına gidip
-    // Readability ile ana metni al. Performans için feed başına
-    // ilk N haber için yapılır (her biri ayrı HTTP isteği).
-    // Tarayıcı aynı origin'e çok fazla paralel istek gönderince
-    // throttle eder ve timeout'a düşer; bu yüzden istekleri
-    // sınırlı sayıda eşzamanlı (concurrency) çalıştırıyoruz.
+    // Slug bazında tekilleştir
+    const seenSlugs = new Set<string>();
+    const allEntries: AdminNewsEntry[] = [];
+    for (const entry of rawEntries) {
+        if (entry.slug && !seenSlugs.has(entry.slug)) {
+            seenSlugs.add(entry.slug);
+            allEntries.push(entry);
+        }
+    }
+
+    console.log(`[RSS] ${successCount}/${rssFeeds.length} feed başarılı → ${allEntries.length} tekil haber`);
+    return allEntries;
+}
+
+// Tam metin çekme — her haberin orijinal sayfasına gidip Readability ile
+// ana metni alır. Performans için feed başına ilk N haber için yapılır.
+// Tarayıcı aynı origin'e çok fazla paralel istek gönderince throttle eder
+// ve timeout'a düşer; bu yüzden istekler sınırlı sayıda eşzamanlı çalışır.
+// Bu fonksiyon arka planda çalışır; haberler özetle hemen görünür.
+async function enrichWithFullText(entries: AdminNewsEntry[]): Promise<void> {
+    const BASE_ID = 2_000_000;
     const FULL_TEXT_PER_FEED = 5;
     const CONCURRENCY = 4;
 
     const candidates: AdminNewsEntry[] = [];
-    for (const entry of rawEntries) {
+    for (const entry of entries) {
         // Feed başına ilk N haberi seç (id'den feed index'ini çıkar)
         const itemIdx = (entry.id - BASE_ID) % 10_000;
         if (itemIdx >= FULL_TEXT_PER_FEED) continue;
@@ -174,19 +136,6 @@ async function fetchLiveNews(): Promise<AdminNewsEntry[]> {
     // Sınırlı sayıda worker'ı paralel başlat ve hepsini bekle
     const workers = Array.from({ length: Math.min(CONCURRENCY, candidates.length) }, () => worker());
     await Promise.allSettled(workers);
-
-    // Slug bazında tekilleştir
-    const seenSlugs = new Set<string>();
-    const allEntries: AdminNewsEntry[] = [];
-    for (const entry of rawEntries) {
-        if (entry.slug && !seenSlugs.has(entry.slug)) {
-            seenSlugs.add(entry.slug);
-            allEntries.push(entry);
-        }
-    }
-
-    console.log(`[RSS] ${successCount}/${rssFeeds.length} feed başarılı → ${allEntries.length} tekil haber`);
-    return allEntries;
 }
 
 // ─── Context tipi ───
@@ -224,14 +173,13 @@ export function NewsProvider({ children }: { children: ReactNode }) {
                 }
             }
         } catch {
-            // localStorage okunamadı, fallback'e dön
+            // localStorage okunamadı, boş başla
         }
-        return fallbackAdminNews;
+        return [];
     });
 
-    // Başlangıçta false — statik fallback haberler hemen gösterilir,
-    // RSS çekilince state güncellenir ve haberler üzerine yazılır.
-    const [isLoadingLive, setIsLoadingLive] = useState(false);
+    // RSS feed'leri yüklenirken true kalır; yükleme bitince false olur.
+    const [isLoadingLive, setIsLoadingLive] = useState(true);
     const [rssError, setRssError] = useState(false);
 
     // Yerel (admin tarafından girilen) haberleri localStorage'a kaydet
@@ -253,6 +201,7 @@ export function NewsProvider({ children }: { children: ReactNode }) {
         const loadLiveNews = async () => {
             if (!mounted) return;
             setRssError(false);
+            setIsLoadingLive(true);
 
             const liveNews = await fetchLiveNews();
 
@@ -267,7 +216,25 @@ export function NewsProvider({ children }: { children: ReactNode }) {
                 });
             } else {
                 setRssError(true);
-                console.warn('[RSS] Hiçbir feed\'den haber çekilemedi, statik veriler gösteriliyor.');
+                console.warn('[RSS] Hiçbir feed\'den haber çekilemedi.');
+            }
+
+            // Özetler yüklendi → yükleme ekranını kapat, haberler görünsün.
+            setIsLoadingLive(false);
+
+            // Tam metinleri arka planda çek (yükleme ekranını beklemez).
+            // entries state'ine erişmek yerine liveNews üzerinde çalışıp
+            // sonucu tekrar setEntries ile birleştiriyoruz.
+            if (liveNews.length > 0) {
+                enrichWithFullText(liveNews).then(() => {
+                    if (!mounted) return;
+                    setEntries(prev => {
+                        const localEntries = prev.filter(e => e.id < 2000000);
+                        const localSlugs = new Set(localEntries.map(e => e.slug));
+                        const uniqueLive = liveNews.filter(l => !localSlugs.has(l.slug));
+                        return [...uniqueLive, ...localEntries];
+                    });
+                });
             }
         };
 

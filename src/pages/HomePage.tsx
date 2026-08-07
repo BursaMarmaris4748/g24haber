@@ -66,6 +66,7 @@ function DynamicCategorySection({ id, title, categoryName }: { id: string; title
 
 export default function HomePage({ isDark, toggleDark }: { isDark: boolean; toggleDark: () => void }) {
     const [readingProgress, setReadingProgress] = useState(0);
+    const { isLoadingLive, publishedNews, rssError } = useNews();
 
     useEffect(() => {
         const handleScroll = () => {
@@ -77,6 +78,53 @@ export default function HomePage({ isDark, toggleDark }: { isDark: boolean; togg
         window.addEventListener('scroll', handleScroll, { passive: true });
         return () => window.removeEventListener('scroll', handleScroll);
     }, []);
+
+    // RSS haberleri yüklenirken tam sayfa yükleme ekranı göster.
+    if (isLoadingLive && publishedNews.length === 0) {
+        return (
+            <>
+                <Header isDark={isDark} toggleDark={toggleDark} />
+                <div className="pt-14 lg:pt-[69px]">
+                    <div className="min-h-[70vh] flex flex-col items-center justify-center px-4">
+                        <div className="relative w-16 h-16 mb-6">
+                            <div className="absolute inset-0 rounded-full border-4 border-red-100 dark:border-slate-800" />
+                            <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-[#E31E24] animate-spin" />
+                        </div>
+                        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+                            RSS Haberleri Yükleniyor
+                        </h2>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 text-center max-w-sm">
+                            Haber kaynaklarından güncel içerikler çekiliyor. Lütfen bekleyin...
+                        </p>
+                    </div>
+                </div>
+            </>
+        );
+    }
+
+    // RSS yüklemesi başarısız olduysa ve hiç haber yoksa hata ekranı göster.
+    if (!isLoadingLive && rssError && publishedNews.length === 0) {
+        return (
+            <>
+                <Header isDark={isDark} toggleDark={toggleDark} />
+                <div className="pt-14 lg:pt-[69px]">
+                    <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 text-center">
+                        <div className="w-16 h-16 mb-6 rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
+                            <svg className="w-8 h-8 text-[#E31E24]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                            </svg>
+                        </div>
+                        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+                            Haberler Yüklenemedi
+                        </h2>
+                        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm">
+                            RSS kaynaklarından haber çekilemedi. Lütfen sayfayı yenileyin veya daha sonra tekrar deneyin.
+                        </p>
+                    </div>
+                </div>
+            </>
+        );
+    }
 
     return (
         <>
